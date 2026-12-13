@@ -76,6 +76,15 @@ export const NETLIFY_RELAY_FUNCTION_CODE = `exports.handler = async (event) => {
     const responseBody = isText
       ? Buffer.from(rawBody).toString("utf8")
       : Buffer.from(rawBody).toString("base64");
+    // fetch() transparently decodes content-encoding (gzip/br/deflate), so the
+    // bytes we hand back are already plain (or base64 of plain). Forwarding the
+    // upstream entity headers makes the client decode a second time or truncate
+    // the payload: a compressed JSON body then fails downstream ("Invalid JSON
+    // response from <provider>") while uncompressed SSE keeps working. Drop them
+    // and let Netlify recompute length for the body we actually return.
+    delete responseHeaders["content-encoding"];
+    delete responseHeaders["content-length"];
+    delete responseHeaders["transfer-encoding"];
     return {
       statusCode: upstream.status,
       headers: responseHeaders,
