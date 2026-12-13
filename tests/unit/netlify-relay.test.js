@@ -2,7 +2,9 @@ import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
 vi.mock("@/models", () => ({
   getProxyPoolById: vi.fn(),
+  getProxyPools: vi.fn(async () => []),
   createProxyPool: vi.fn(async (data) => ({ id: "pool-1", ...data })),
+  updateProxyPool: vi.fn(async (id, data) => ({ id, ...data })),
 }));
 
 const { getProxyPoolById, createProxyPool } = await import("@/models");
@@ -167,6 +169,9 @@ describe("POST /api/proxy-pools/netlify-deploy", () => {
 
     stubFetch(async (url, init = {}) => {
       seen.push({ url, method: init.method });
+      if (url === "https://api.netlify.com/api/v1/sites?name=netlify-relay") {
+        return { ok: true, status: 200, json: async () => [] };
+      }
       if (url === "https://api.netlify.com/api/v1/sites") {
         expect(JSON.parse(init.body).name).toBe("netlify-relay");
         return { ok: true, status: 201, json: async () => ({ id: "site_1", ssl_url: "https://relay-x.netlify.app" }) };
@@ -195,6 +200,7 @@ describe("POST /api/proxy-pools/netlify-deploy", () => {
       type: "netlify",
     }));
     expect(seen.map((s) => `${s.method || "GET"} ${s.url}`)).toEqual([
+      "GET https://api.netlify.com/api/v1/sites?name=netlify-relay",
       "POST https://api.netlify.com/api/v1/sites",
       "POST https://api.netlify.com/api/v1/sites/site_1/deploys",
       "PUT https://api.netlify.com/api/v1/deploys/deploy_1/files/index.html",
@@ -205,6 +211,9 @@ describe("POST /api/proxy-pools/netlify-deploy", () => {
 
   it("skips uploads Netlify already has and maps a taken name to 409", async () => {
     stubFetch(async (url) => {
+      if (url.includes("/sites?name=")) {
+        return { ok: true, status: 200, json: async () => [] };
+      }
       if (url === "https://api.netlify.com/api/v1/sites") {
         return { ok: true, status: 201, json: async () => ({ id: "s1", ssl_url: "https://a.netlify.app" }) };
       }
@@ -220,6 +229,9 @@ describe("POST /api/proxy-pools/netlify-deploy", () => {
     expect(res.status).toBe(201);
 
     stubFetch(async (url) => {
+      if (url.includes("/sites?name=")) {
+        return { ok: true, status: 200, json: async () => [] };
+      }
       if (url === "https://api.netlify.com/api/v1/sites") {
         return { ok: false, status: 422, json: async () => ({ message: "name taken" }) };
       }

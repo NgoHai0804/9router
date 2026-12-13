@@ -491,7 +491,7 @@ export default function ProxyPoolsPage() {
       if (res.ok) {
         await fetchProxyPools();
         closeNetlifyModal();
-        notify.success(`Deployed: ${data.deployUrl}`);
+        notify.success(`${data.redeployed ? "Updated" : "Deployed"}: ${data.deployUrl}`);
       } else {
         notify.error(data.error || "Deploy failed");
       }
@@ -1121,7 +1121,7 @@ export default function ProxyPoolsPage() {
             value={netlifyForm.projectName}
             onChange={(e) => setNetlifyForm((prev) => ({ ...prev, projectName: e.target.value }))}
             placeholder="netlify-relay"
-            hint="Unique site name (lowercase letters, numbers, hyphens). Your relay URL will be https://site-name.netlify.app/.netlify/functions/relay"
+            hint="Unique site name (lowercase letters, numbers, hyphens). Your relay URL will be https://site-name.netlify.app/.netlify/functions/relay. Reuse an existing name to redeploy that relay in place — e.g. to pick up a relay-code fix."
           />
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <Button

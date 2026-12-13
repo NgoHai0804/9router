@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createProxyPool } from "@/models";
+import { createProxyPool, getProxyPools, updateProxyPool } from "@/models";
 import {
   NETLIFY_API,
   NETLIFY_FUNCTION_NAME,
@@ -39,28 +39,41 @@ export async function POST(request) {
       "Content-Type": "application/json",
     };
 
-    // 1. Create site (name → <name>.netlify.app; random if taken → 422).
-    const siteRes = await fetch(`${NETLIFY_API}/sites`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ name: siteName }),
-    });
-
-    if (!siteRes.ok) {
-      const message = await readError(siteRes, "Failed to create Netlify site");
-      const status = siteRes.status === 422 ? 409 : siteRes.status;
-      const hint =
-        siteRes.status === 422
-          ? ` Site name "${siteName}" is taken — choose a different name.`
-          : "";
-      return NextResponse.json({ error: `${message}.${hint}` }, { status });
+    // 1. Reuse the site with this name when it already exists, otherwise create
+    //    it. Re-running with the same name redeploys the relay function in place
+    //    (digest deploy uploads only the changed bundle), which is how an existing
+    //    relay picks up updated code instead of failing with "name is taken".
+    let site = null;
+    const lookupRes = await fetch(`${NETLIFY_API}/sites?name=${encodeURIComponent(siteName)}`, { headers });
+    if (lookupRes.ok) {
+      const existing = await lookupRes.json().catch(() => []);
+      if (Array.isArray(existing) && existing.length > 0) site = existing[0];
     }
 
-    const site = await siteRes.json();
+    if (!site) {
+      const siteRes = await fetch(`${NETLIFY_API}/sites`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ name: siteName }),
+      });
+
+      if (!siteRes.ok) {
+        const message = await readError(siteRes, "Failed to create Netlify site");
+        const status = siteRes.status === 422 ? 409 : siteRes.status;
+        const hint =
+          siteRes.status === 422
+            ? ` Site name "${siteName}" is taken — choose a different name.`
+            : "";
+        return NextResponse.json({ error: `${message}.${hint}` }, { status });
+      }
+
+      site = await siteRes.json();
+    }
+
     const siteId = site.id || site.site_id;
     const siteUrl = site.ssl_url || site.url;
     if (!siteId || !siteUrl) {
-      return NextResponse.json({ error: "Netlify site created but no site URL returned" }, { status: 502 });
+      return NextResponse.json({ error: "Netlify site resolved but no site URL returned" }, { status: 502 });
     }
 
     // 2. Digest deploy: index.html (SHA1) + relay function bundle (SHA256).
@@ -128,17 +141,20 @@ export async function POST(request) {
     await pollDeployReady(deployId, netlifyToken);
     const relayUrl = buildRelayUrl(siteUrl);
 
-    // Create proxy pool entry with type netlify
-    const proxyPool = await createProxyPool({
-      name: siteName,
-      proxyUrl: relayUrl,
-      type: "netlify",
-      noProxy: "",
-      isActive: true,
-      strictProxy: false,
-    });
+    // Upsert the pool so redeploying an existing site keeps a single entry.
+    const existingPool = (await getProxyPools()).find((pool) => pool.proxyUrl === relayUrl);
+    const proxyPool = existingPool
+      ? await updateProxyPool(existingPool.id, { name: siteName, type: "netlify", testStatus: "active", lastError: null })
+      : await createProxyPool({
+          name: siteName,
+          proxyUrl: relayUrl,
+          type: "netlify",
+          noProxy: "",
+          isActive: true,
+          strictProxy: false,
+        });
 
-    return NextResponse.json({ proxyPool, deployUrl: relayUrl }, { status: 201 });
+    return NextResponse.json({ proxyPool, deployUrl: relayUrl, redeployed: Boolean(existingPool) }, { status: 201 });
   } catch (error) {
     console.log("Error deploying Netlify relay:", error);
     return NextResponse.json({ error: error.message || "Deploy failed" }, { status: 500 });
