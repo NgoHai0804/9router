@@ -435,3 +435,28 @@ jobs:
               echo "- Docker Hub latest: \`${DOCKERHUB_IMAGE}:latest\`"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # Fork-only: after `latest` is promoted, ask Coolify to pull and redeploy
+      # the 9router service. Configure repository variable COOLIFY_DEPLOY_WEBHOOK
+      # with the service deploy webhook URL and secret COOLIFY_API_TOKEN with a
+      # Coolify API token. When either is missing the step is a no-op, so forks
+      # that do not deploy to Coolify are unaffected.
+      - name: Trigger Coolify redeploy
+        if: needs.prepare.outputs.promote_latest == 'true' && vars.COOLIFY_DEPLOY_WEBHOOK != ''
+        env:
+          COOLIFY_DEPLOY_WEBHOOK: ${{ vars.COOLIFY_DEPLOY_WEBHOOK }}
+          COOLIFY_API_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          if [[ -z "${COOLIFY_API_TOKEN:-}" ]]; then
+            echo "COOLIFY_API_TOKEN is not set; skipping Coolify redeploy." >&2
+            exit 0
+          fi
+
+          curl --fail --silent --show-error --request POST \
+            "${COOLIFY_DEPLOY_WEBHOOK}" \
+            --header "Authorization: Bearer ${COOLIFY_API_TOKEN}" \
+            --header "Content-Type: application/json"
+
+          echo "Coolify redeploy triggered."
