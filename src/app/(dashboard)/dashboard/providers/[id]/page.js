@@ -91,6 +91,7 @@ export default function ProviderDetailPage() {
   const [liveModelsError, setLiveModelsError] = useState(null);
   const [kiloFreeModels, setKiloFreeModels] = useState([]);
   const [disabledModelIds, setDisabledModelIds] = useState([]);
+  const [exposed, setExposed] = useState({ providerId: null, ids: [] });
   const [confirmState, setConfirmState] = useState(null);
   const [showAgRiskModal, setShowAgRiskModal] = useState(false);
   const [oneByOneRunning, setOneByOneRunning] = useState(false);
@@ -493,6 +494,22 @@ export default function ProviderDetailPage() {
     fetchCustomModels();
     fetchDisabledModels();
   }, [fetchConnections, fetchAliases, fetchCustomModels, fetchDisabledModels]);
+
+  // The gateway (/v1/models) resolves provider catalogs from static, live and
+  // no-auth free sources, so it can expose a model missing from this page's own
+  // list — leaving the user no way to turn it off. Pull the exact exposed ids
+  // for this provider and merge them below: "exposed ⇒ renderable ⇒ disable-able".
+  useEffect(() => {
+    if (isOpenAICompatibleProvider(providerId) || isAnthropicCompatibleProvider(providerId)) return;
+    let cancelled = false;
+    fetch(`/api/models/exposed?provider=${encodeURIComponent(providerId)}`, { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && Array.isArray(data?.ids)) setExposed({ providerId, ids: data.ids });
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [providerId]);
 
   // Live per-connection catalogs (cursor, zed): the static registry carries
   // no usable list, so resolve from the active connection. Fires only when
@@ -1228,9 +1245,20 @@ export default function ProviderDetailPage() {
     }
     // Combine hardcoded models with Kilo free models (deduplicated)
     // Exclude non-llm models (embedding, tts, etc.) — they have dedicated pages under media-providers
+    const baseModelIds = new Set([
+      ...models.map((m) => m.id),
+      ...kiloFreeModels.map((m) => m.id),
+      ...customModels
+        .filter((m) => m.providerAlias === providerStorageAlias && m.id)
+        .map((m) => String(m.id)),
+    ]);
+    const exposedExtra = (exposed.providerId === providerId ? exposed.ids : [])
+      .filter((id) => typeof id === "string" && id && !baseModelIds.has(id))
+      .map((id) => ({ id }));
     const allModels = [
       ...models,
       ...kiloFreeModels.filter((fm) => !models.some((m) => m.id === fm.id)),
+      ...exposedExtra,
     ].filter((m) => { const k = getModelKind(m); return !k || k === "llm"; });
     const disabledSet = new Set(disabledModelIds);
     const displayModels = allModels.filter((m) => !disabledSet.has(m.id));

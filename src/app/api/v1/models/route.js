@@ -372,6 +372,16 @@ export async function buildModelsList(kindFilter, options = {}) {
   // 9router instance's fetchCompatibleModelIds — skip dynamic fetch to break
   // cross-instance recursive loops.
   const skipDynamicFetch = options.skipDynamicFetch === true;
+  // When true, ignore the per-model disable blacklist so callers (e.g. the
+  // provider dashboard) receive the full exposed set, disabled ids included,
+  // and can render both the active and disabled states themselves.
+  const includeDisabled = options.includeDisabled === true;
+  // Restrict the build to a single provider id. Skips combos and every other
+  // provider's (often network-backed) catalog so per-provider callers such as
+  // the provider dashboard do not pay for resolvers they never read.
+  const onlyProvider = typeof options.onlyProvider === "string" && options.onlyProvider
+    ? options.onlyProvider
+    : null;
   let connections = [];
   try {
     connections = await getProviderConnections();
@@ -416,9 +426,12 @@ export async function buildModelsList(kindFilter, options = {}) {
     }
   }
 
-  // Include no-auth free providers (e.g. opencode) so their models are exposed in /v1/models
+  // Include no-auth free providers (e.g. opencode) so their models are exposed in /v1/models.
+  // Hidden providers (e.g. dead free channels) have no dashboard entry, so a model
+  // there could never be disabled — skip them so everything exposed stays manageable.
   for (const [id, provider] of Object.entries(FREE_PROVIDERS || {})) {
-    if (provider?.noAuth && !activeConnectionByProvider.has(id)) {
+    if (provider?.noAuth && !provider?.hidden && !activeConnectionByProvider.has(id)
+      && (!onlyProvider || id === onlyProvider)) {
       activeConnectionByProvider.set(id, {
         id: "noauth",
         provider: id,
@@ -436,7 +449,8 @@ export async function buildModelsList(kindFilter, options = {}) {
   const comboByName = Object.fromEntries(combos.map((c) => [c.name, c.models]));
 
   // Combos first (filtered by kind). Web combos expose `kind` so AI knows search vs fetch.
-  for (const combo of combos) {
+  // A single-provider request skips combos — the dashboard renders them elsewhere.
+  for (const combo of onlyProvider ? [] : combos) {
     if (!comboMatchesKinds(combo, kindFilter)) continue;
     const entry = {
       id: combo.name,
@@ -464,9 +478,13 @@ export async function buildModelsList(kindFilter, options = {}) {
     for (const [alias, providerModels] of Object.entries(PROVIDER_MODELS)) {
       const providerId = ALIAS_TO_PROVIDER_ID[alias] || alias;
       if (!providerMatchesKinds(providerId, kindFilter)) continue;
+      // Hidden providers are not listed in the dashboard, so their models cannot
+      // be toggled — never expose them.
+      if (AI_PROVIDERS[providerId]?.hidden) continue;
+      if (onlyProvider && providerId !== onlyProvider) continue;
       for (const model of providerModels) {
         if (!kindFilter.includes(modelKind(model))) continue;
-        if (isDisabled(alias, model.id) || isDisabled(providerId, model.id)) continue;
+        if (!includeDisabled && (isDisabled(alias, model.id) || isDisabled(providerId, model.id))) continue;
         models.push({
           id: `${alias}/${model.id}`,
           object: "model",
@@ -495,6 +513,7 @@ export async function buildModelsList(kindFilter, options = {}) {
   } else {
     for (const [providerId, conn] of activeConnectionByProvider.entries()) {
       if (!providerMatchesKinds(providerId, kindFilter)) continue;
+      if (onlyProvider && providerId !== onlyProvider) continue;
 
       const staticAlias = PROVIDER_ID_TO_ALIAS[providerId] || providerId;
       const outputAlias = (
@@ -627,7 +646,7 @@ export async function buildModelsList(kindFilter, options = {}) {
         // imageToText custom models stay in the LLM list (vision-capable chat models)
         const allowAsLlm = kind === "imageToText" && kindFilter.includes(LLM_KIND);
         if (!kindFilter.includes(kind) && !allowAsLlm) continue;
-        if (isDisabled(outputAlias, modelId) || isDisabled(staticAlias, modelId) || isDisabled(providerId, modelId)) continue;
+        if (!includeDisabled && (isDisabled(outputAlias, modelId) || isDisabled(staticAlias, modelId) || isDisabled(providerId, modelId))) continue;
 
         const model = {
           id: `${outputAlias}/${modelId}`,
