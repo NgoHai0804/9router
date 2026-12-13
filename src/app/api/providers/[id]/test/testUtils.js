@@ -1018,8 +1018,19 @@ case "llm7": {
         }, effectiveProxy);
         return { valid: res.ok, error: res.ok ? null : "Invalid API key", refreshed: false };
       }
-      default:
-        return { valid: false, error: "Provider test not supported" };
+      default: {
+        // Generic API-key probe for OpenAI-compatible gateways that have no
+        // bespoke case (e.g. tokenrouter): validate the key against the
+        // registry's validateUrl with a Bearer header.
+        const validateUrl = PROVIDERS[connection.provider]?.validateUrl;
+        if (!validateUrl) return { valid: false, error: "Provider test not supported" };
+        const res = await fetchWithConnectionProxy(
+          validateUrl,
+          { headers: { Authorization: `Bearer ${connection.apiKey}`, Accept: "application/json" } },
+          effectiveProxy,
+        );
+        return { valid: res.ok, error: res.ok ? null : "Invalid API key" };
+      }
     }
   } catch (err) {
     return { valid: false, error: err.message };
