@@ -1,3 +1,8 @@
+# v0.6.6 (2026-12-14)
+
+## Features
+- **SandBase**: add the `sandbase` OpenAI-compatible aggregator (Claude, GPT, Gemini, DeepSeek, Qwen, Kimi, GLM, MiniMax, Grok...) with a curated seed model list and passthrough. Model ids keep the vendor prefix (e.g. `deepseek/deepseek-v4-flash`); models refresh per connection through the key-gated `/v1/models`.
+
 # v0.6.2 (2026-12-13)
 
 ## Features
