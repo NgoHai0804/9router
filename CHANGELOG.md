@@ -1,3 +1,8 @@
+# v0.6.7 (2026-12-14)
+
+## Fixes
+- **Dashboard**: stop animating the 72px-blurred ambient background blobs and drop their `will-change: transform`, which forced the compositor through a slow path on every page (idle pages ran at ~15 FPS; now ~70 FPS with no long frames). The landing page's 130px-blurred orbs are static too.
+
 # v0.6.6 (2026-12-14)
 
 ## Features
