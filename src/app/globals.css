@@ -893,39 +893,22 @@ button:disabled,
   border-radius: 9999px;
   filter: blur(72px);
   opacity: 0.65;
-  will-change: transform;
 }
 .lg-blob-1 {
   width: 42rem; height: 42rem; top: -14rem; left: -10rem;
   background: none;
-  animation: lg-drift-a 34s ease-in-out infinite alternate;
 }
 .lg-blob-2 {
   width: 38rem; height: 38rem; top: -10rem; right: -12rem;
   background: radial-gradient(circle, rgba(255, 255, 255, 0.45), transparent 65%);
-  animation: lg-drift-b 40s ease-in-out infinite alternate;
 }
 .lg-blob-3 {
   width: 40rem; height: 40rem; top: 30%; left: 44%;
   background: radial-gradient(circle, rgba(125, 211, 252, 0.16), transparent 65%);
-  animation: lg-drift-c 46s ease-in-out infinite alternate;
 }
 .dark .lg-blob-1 { background: radial-gradient(circle, rgba(255, 170, 84, 0.15), transparent 65%); }
 .dark .lg-blob-2 { background: radial-gradient(circle, rgba(255, 255, 255, 0.05), transparent 65%); }
 .dark .lg-blob-3 { background: radial-gradient(circle, rgba(45, 212, 191, 0.14), transparent 65%); opacity: 0.45; }
-
-@keyframes lg-drift-a {
-  from { transform: translate3d(0, 0, 0) scale(1); }
-  to { transform: translate3d(6vw, 4vh, 0) scale(1.08); }
-}
-@keyframes lg-drift-b {
-  from { transform: translate3d(0, 0, 0) scale(1.04); }
-  to { transform: translate3d(-5vw, 6vh, 0) scale(0.96); }
-}
-@keyframes lg-drift-c {
-  from { transform: translate3d(0, 0, 0) scale(0.98); }
-  to { transform: translate3d(4vw, -5vh, 0) scale(1.06); }
-}
 
 /* Materialize in / out */
 @keyframes lg-materialize {
@@ -981,7 +964,6 @@ button:disabled,
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .lg-blob { animation: none !important; }
   .lg-materialize { animation: none !important; }
   .lg-interactive { transition: none !important; }
 }
