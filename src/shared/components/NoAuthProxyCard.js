@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import PropTypes from "prop-types";
 import Card from "./Card";
 import Select from "./Select";
 import Badge from "./Badge";
 
 const NONE_PROXY_POOL_VALUE = "__none__";
+const RELAY_POOL_TYPES = new Set(["vercel", "cloudflare", "deno", "netlify"]);
 const STRATEGIES = [
   { value: "none", label: "None (single pool)" },
   { value: "round-robin", label: "Round-robin" },
@@ -17,8 +18,31 @@ export default function NoAuthProxyCard({ providerId }) {
   const [proxyPools, setProxyPools] = useState([]);
   const [proxyPoolId, setProxyPoolId] = useState(NONE_PROXY_POOL_VALUE);
   const [rotateStrategy, setRotateStrategy] = useState("none");
+  const [proxyError, setProxyError] = useState("");
   const [saving, setSaving] = useState(false);
   const [savedFlash, setSavedFlash] = useState(false);
+
+  const requiresTunnelProxy = providerId === "opencode";
+  const usablePools = useMemo(
+    () => (requiresTunnelProxy
+      ? proxyPools.filter((pool) => !RELAY_POOL_TYPES.has(pool.type))
+      : proxyPools),
+    [proxyPools, requiresTunnelProxy]
+  );
+  const poolOptions = useMemo(
+    () => proxyPools.map((pool) => ({
+      value: pool.id,
+      label: requiresTunnelProxy && RELAY_POOL_TYPES.has(pool.type)
+        ? `${pool.name} (relay — not usable for OpenCode)`
+        : pool.name,
+    })),
+    [proxyPools, requiresTunnelProxy]
+  );
+  const selectedPoolIsRelay = useMemo(
+    () => requiresTunnelProxy && proxyPoolId !== NONE_PROXY_POOL_VALUE
+      && proxyPools.some((pool) => pool.id === proxyPoolId && RELAY_POOL_TYPES.has(pool.type)),
+    [proxyPools, proxyPoolId, requiresTunnelProxy]
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -36,12 +60,16 @@ export default function NoAuthProxyCard({ providerId }) {
   }, [providerId]);
 
   const save = useCallback(async (poolId, strategy) => {
+    setProxyError("");
     setSaving(true);
     try {
       const res = await fetch("/api/settings", { cache: "no-store" });
       const data = res.ok ? await res.json() : {};
       const current = data.providerStrategies || {};
       const override = { ...(current[providerId] || {}) };
+      // Drop the retired per-provider custom proxy list when present.
+      delete override.proxyUrls;
+      delete override.proxyNoProxy;
       if (poolId === NONE_PROXY_POOL_VALUE) delete override.proxyPoolId;
       else override.proxyPoolId = poolId;
       if (strategy === "none") delete override.rotateStrategy;
@@ -49,15 +77,17 @@ export default function NoAuthProxyCard({ providerId }) {
       const updated = { ...current };
       if (Object.keys(override).length === 0) delete updated[providerId];
       else updated[providerId] = override;
-      await fetch("/api/settings", {
+      const patchRes = await fetch("/api/settings", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ providerStrategies: updated }),
       });
+      if (!patchRes.ok) throw new Error(`HTTP ${patchRes.status}`);
       setSavedFlash(true);
       setTimeout(() => setSavedFlash(false), 1500);
     } catch (e) {
       console.log("Save proxy config error:", e);
+      setProxyError("Failed to save proxy configuration");
     } finally {
       setSaving(false);
     }
@@ -73,7 +103,7 @@ export default function NoAuthProxyCard({ providerId }) {
     save(proxyPoolId, newStrategy);
   };
 
-  const canRotate = proxyPools.length >= 2;
+  const canRotate = usablePools.length >= 2;
   const isRotation = rotateStrategy !== "none";
 
   return (
@@ -96,10 +126,19 @@ export default function NoAuthProxyCard({ providerId }) {
         disabled={saving || isRotation}
         options={[
           { value: NONE_PROXY_POOL_VALUE, label: "None (direct)" },
-          ...proxyPools.map((pool) => ({ value: pool.id, label: pool.name })),
+          ...poolOptions,
         ]}
-        hint={isRotation ? "Pool selector is ignored when rotation is active — all active pools are used." : undefined}
+        hint={
+          selectedPoolIsRelay
+            ? "This relay pool cannot pass OpenCode Free's TLS check — choose an HTTP/SOCKS proxy pool instead."
+            : isRotation
+              ? "Pool selector is ignored when rotation is active — all active pools are used."
+              : requiresTunnelProxy
+                ? "Relay pools are marked unavailable for OpenCode Free; use a standard HTTP/SOCKS proxy pool."
+                : undefined
+        }
       />
+      {proxyError && <p className="text-xs text-red-500 mt-2">{proxyError}</p>}
 
       <div className="flex flex-col gap-2 mt-4">
         <label className="text-sm font-medium text-text-main">Rotation Strategy</label>
@@ -117,12 +156,12 @@ export default function NoAuthProxyCard({ providerId }) {
         </select>
         <p className="text-xs text-text-muted">
           {!canRotate
-            ? `Need at least 2 active proxy pools for rotation.`
+            ? "Need at least 2 active proxy pools for rotation."
             : isRotation
               ? rotateStrategy === "round-robin"
-                ? `Rotating through all ${proxyPools.length} active pools in order. State is in-memory (resets on restart).`
-                : `Picking a random pool from ${proxyPools.length} active pools each request.`
-              : `Uses the selected pool above. Set to Round-robin or Random to rotate across all active pools.`}
+                ? `Rotating through all ${usablePools.length} active proxies in order. State is in-memory (resets on restart).`
+                : `Picking a random proxy from ${usablePools.length} active proxies each request.`
+              : "Uses the selected pool above. Set to Round-robin or Random to rotate across all active proxies."}
         </p>
       </div>
     </Card>

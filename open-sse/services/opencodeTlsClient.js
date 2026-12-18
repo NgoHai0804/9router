@@ -38,9 +38,9 @@ const OPENCODE_CIPHER_LIST = [
 const DEFAULT_TIMEOUT_MS = 120000;
 
 // A wreq-js session pins one proxy at creation ("Session proxy cannot be
-// changed after creation"), so the cache must be keyed by proxy URL: a proxy
-// switch hands out a fresh session instead of silently reusing the old one's
-// tunnel. The key "" is the no-proxy (direct) session.
+// changed after creation"), so the cache must be keyed by the full proxy URL
+// including credentials: two pools on the same host:port with different
+// username/session ids are different tunnels. The key "" is the direct session.
 const sessionsByProxy = new Map();
 const SESSIONS_MAX = 8;
 
@@ -55,12 +55,22 @@ function normalizeProxyKey(proxyUrl) {
   const raw = typeof proxyUrl === "string" ? proxyUrl.trim() : "";
   if (!raw) return "";
   try {
-    // Credentials are part of the identity (auth context isolates pools), but
-    // must never surface in logs or error text. Keep only scheme://host:port.
+    // Display-only identity for logs and the response header: never expose
+    // credentials. Session cache identity lives in proxySessionKey below.
     const parsed = new URL(raw);
     return `${parsed.protocol}//${parsed.hostname}${parsed.port ? `:${parsed.port}` : ""}`;
   } catch {
     return raw; // unverifiable — treat the raw string as its own key
+  }
+}
+
+function proxySessionKey(proxyUrl) {
+  const raw = typeof proxyUrl === "string" ? proxyUrl.trim() : "";
+  if (!raw) return "";
+  try {
+    return new URL(raw).toString();
+  } catch {
+    return raw;
   }
 }
 
@@ -76,11 +86,14 @@ async function buildSession(proxyUrl) {
     // proxy — not next to it.
     ...(proxyUrl ? { proxy: proxyUrl } : {}),
   });
-  return Object.assign(session, { __proxyKey: normalizeProxyKey(proxyUrl) });
+  return Object.assign(session, {
+    __proxyKey: normalizeProxyKey(proxyUrl),
+    __cacheKey: proxySessionKey(proxyUrl),
+  });
 }
 
 async function loadSession(proxyUrl = "") {
-  const key = normalizeProxyKey(proxyUrl);
+  const key = proxySessionKey(proxyUrl);
   if (!sessionsByProxy.has(key)) {
     if (sessionsByProxy.size >= SESSIONS_MAX) {
       // Evict oldest: a rotated-out pool identity should not hold connections.
@@ -96,6 +109,13 @@ async function loadSession(proxyUrl = "") {
     sessionsByProxy.set(key, promise);
   }
   return sessionsByProxy.get(key);
+}
+
+function dropCachedSession(session) {
+  const key = session?.__cacheKey;
+  if (!key) return;
+  const cached = sessionsByProxy.get(key);
+  if (cached) sessionsByProxy.delete(key);
 }
 
 /** Drop the cached session(s) so the next call builds a fresh one. */
@@ -135,7 +155,14 @@ export async function opencodeTlsFetch(url, init = {}, { signal, timeoutMs = DEF
   if (init.body !== undefined) options.body = init.body;
   if (signal) options.signal = signal;
 
-  const res = await session.fetch(url, options);
+  let res;
+  try {
+    res = await session.fetch(url, options);
+  } catch (error) {
+    // A dead tunnel (e.g. proxy CONNECT reset) must not poison later retries.
+    if (error?.name !== "AbortError") dropCachedSession(session);
+    throw error;
+  }
   const headers = {};
   res.headers?.forEach?.((value, key) => {
     headers[key] = value;
@@ -147,4 +174,4 @@ export async function opencodeTlsFetch(url, init = {}, { signal, timeoutMs = DEF
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
 }
 
-export const __test__ = { OPENCODE_CIPHER_LIST, normalizeProxyKey, sessionsByProxy };
+export const __test__ = { OPENCODE_CIPHER_LIST, normalizeProxyKey, proxySessionKey, sessionsByProxy };

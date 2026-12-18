@@ -256,3 +256,129 @@ describe("OpenCodeExecutor session invalidation", () => {
     expect(forgetOpencodeSession(undefined)).toBe(false);
   });
 });
+
+describe("OpenCodeExecutor proxy failover", () => {
+  const PROXY_A = "http://proxy-a.example:8080";
+  const PROXY_B = "socks5://proxy-b.example:1080";
+
+  beforeEach(() => {
+    baseExecuteMock.mockReset();
+  });
+
+  const executeWithProxies = (credentials, proxyOptions, log = { debug: vi.fn() }) =>
+    new OpenCodeExecutor("opencode", {}).execute({
+      model: "deepseek-v4.1-flash-free",
+      body: { messages: [{ role: "user", content: "say OK" }] },
+      stream: true,
+      credentials,
+      proxyOptions,
+      log,
+    });
+
+  it("retries a 429 free-limit refusal through the next configured proxy", async () => {
+    baseExecuteMock
+      .mockResolvedValueOnce(upstream(429, FREE_USAGE))
+      .mockResolvedValueOnce(upstream(200, "data: ok\n\n"));
+    const credentials = {
+      connectionId: "proxy-failover",
+      providerSpecificData: { proxyCandidates: [PROXY_A, PROXY_B] },
+    };
+
+    const result = await executeWithProxies(credentials, {
+      connectionProxyEnabled: true,
+      connectionProxyUrl: PROXY_A,
+    });
+
+    expect(baseExecuteMock).toHaveBeenCalledTimes(2);
+    expect(baseExecuteMock.mock.calls[0][0].proxyOptions.connectionProxyUrl).toBe(PROXY_A);
+    expect(baseExecuteMock.mock.calls[1][0].proxyOptions.connectionProxyUrl).toBe(PROXY_B);
+    expect(baseExecuteMock.mock.calls[1][0].proxyOptions.connectionProxyEnabled).toBe(true);
+    expect(result.response.status).toBe(200);
+    expect(await result.response.text()).toBe("data: ok\n\n");
+  });
+
+  it("keeps the selected proxy first when the candidate list starts elsewhere", async () => {
+    baseExecuteMock
+      .mockResolvedValueOnce(upstream(429, FREE_USAGE))
+      .mockResolvedValueOnce(upstream(200, "data: ok\n\n"));
+    const credentials = {
+      connectionId: "proxy-order",
+      providerSpecificData: { proxyCandidates: [PROXY_B, PROXY_A] },
+    };
+
+    await executeWithProxies(credentials, {
+      connectionProxyEnabled: true,
+      connectionProxyUrl: PROXY_A,
+    });
+
+    expect(baseExecuteMock.mock.calls.map((call) => call[0].proxyOptions.connectionProxyUrl))
+      .toEqual([PROXY_A, PROXY_B]);
+  });
+
+  it("rotates to the next proxy when a proxy connection throws", async () => {
+    baseExecuteMock
+      .mockRejectedValueOnce(new Error("proxy tunnel refused"))
+      .mockResolvedValueOnce(upstream(200, "data: ok\n\n"));
+    const credentials = {
+      connectionId: "proxy-error",
+      providerSpecificData: { proxyCandidates: [PROXY_A, PROXY_B] },
+    };
+
+    const result = await executeWithProxies(credentials, {
+      connectionProxyEnabled: true,
+      connectionProxyUrl: PROXY_A,
+    });
+
+    expect(baseExecuteMock).toHaveBeenCalledTimes(2);
+    expect(result.response.status).toBe(200);
+  });
+
+  it("returns the final 429 once every proxy is refused", async () => {
+    baseExecuteMock.mockImplementation(async () => upstream(429, FREE_USAGE));
+    const credentials = {
+      connectionId: "proxy-exhausted",
+      providerSpecificData: { proxyCandidates: [PROXY_A, PROXY_B] },
+    };
+
+    const result = await executeWithProxies(credentials, {
+      connectionProxyEnabled: true,
+      connectionProxyUrl: PROXY_A,
+    });
+
+    expect(baseExecuteMock).toHaveBeenCalledTimes(2);
+    expect(result.response.status).toBe(429);
+    expect(await result.response.text()).toBe(FREE_USAGE);
+  });
+
+  it("does not rotate proxies on a non-429 failure", async () => {
+    baseExecuteMock.mockResolvedValue(upstream(500, '{"error":"boom"}'));
+    const credentials = {
+      connectionId: "proxy-500",
+      providerSpecificData: { proxyCandidates: [PROXY_A, PROXY_B] },
+    };
+
+    const result = await executeWithProxies(credentials, {
+      connectionProxyEnabled: true,
+      connectionProxyUrl: PROXY_A,
+    });
+
+    expect(baseExecuteMock).toHaveBeenCalledTimes(1);
+    expect(result.response.status).toBe(500);
+  });
+
+  it("keeps a single-proxy free-tier 429 non-retried", async () => {
+    baseExecuteMock.mockResolvedValue(upstream(429, FREE_USAGE));
+    const credentials = {
+      connectionId: "proxy-single",
+      providerSpecificData: { proxyCandidates: [PROXY_A] },
+    };
+
+    const result = await executeWithProxies(credentials, {
+      connectionProxyEnabled: true,
+      connectionProxyUrl: PROXY_A,
+    });
+
+    expect(baseExecuteMock).toHaveBeenCalledTimes(1);
+    expect(result.response.status).toBe(429);
+  });
+});

@@ -64,6 +64,27 @@ function sleep(ms, signal) {
   });
 }
 
+// Build one proxyOptions object per configured proxy candidate, keeping the
+// currently selected proxy first. Without candidates the original proxyOptions
+// passes through untouched (single attempt, direct or one proxy).
+function buildProxyAttempts(proxyOptions, proxyCandidates) {
+  const candidates = Array.isArray(proxyCandidates)
+    ? proxyCandidates.filter((url) => typeof url === "string" && url.trim()).slice(0, 20)
+    : [];
+  if (candidates.length === 0) return [proxyOptions];
+  const selected = String(proxyOptions?.connectionProxyUrl || "").trim();
+  const ordered = selected && candidates.includes(selected)
+    ? [selected, ...candidates.filter((url) => url !== selected)]
+    : [...candidates];
+  return ordered.map((url) => ({
+    ...(proxyOptions || {}),
+    connectionProxyEnabled: true,
+    connectionProxyUrl: url,
+    vercelRelayUrl: "",
+    strictProxy: proxyOptions?.strictProxy !== false,
+  }));
+}
+
 function hasValidOpencodeVersion(ua) {
   const m = String(ua || "").match(/^opencode\/[a-z0-9-]+\/(\d+)\.\d+\.\d+\/[a-z0-9-]+$/i);
   return !!m && parseInt(m[1], 10) >= 2;
@@ -473,17 +494,71 @@ export class OpenCodeExecutor extends BaseExecutor {
     }, { signal: options.signal, proxyUrl });
     // wreq-js tunnels the proxy itself; adapters that cannot must stay on undici.
     directFetch.proxyCapable = true;
-    const run = () => super.execute({ ...args, credentials, directFetch });
+
+    // Try the selected proxy first, then the remaining configured proxies when
+    // the free lane rejects the egress with 429 (IP-based free-limit refusal).
+    const proxyAttempts = buildProxyAttempts(
+      args.proxyOptions,
+      credentials?.providerSpecificData?.proxyCandidates
+    );
+    let proxyIndex = 0;
+    let overloadAttempts = 0;
+    const run = (proxyOptions) => super.execute({
+      ...args,
+      credentials,
+      directFetch,
+      proxyOptions,
+    });
 
     // The free lane sheds load with 429 "The inference service is overloaded.
     // Please try again later." even after the request passes the TLS gate, and
     // the OpenCode CLI retries it. Match that behaviour here: inspect a clone of
     // the body (a stream, so never read the original), retry transient overloads
     // with backoff, and hand back every other response untouched.
-    for (let attempt = 1; ; attempt++) {
-      const result = await run();
+    for (;;) {
+      let result;
+      try {
+        result = await run(proxyAttempts[proxyIndex]);
+      } catch (error) {
+        if (
+          error?.name !== "AbortError" &&
+          proxyIndex + 1 < proxyAttempts.length &&
+          !args.signal?.aborted
+        ) {
+          args.log?.debug?.("RETRY", `OpenCode proxy ${proxyIndex + 1}/${proxyAttempts.length} failed, trying next`);
+          proxyIndex++;
+          overloadAttempts = 0;
+          continue;
+        }
+        throw error;
+      }
       const rejection = await classifyRejection(result?.response);
+      if (rejection === "overload") {
+        if (overloadAttempts + 1 >= OPENCODE_OVERLOAD_ATTEMPTS || args.signal?.aborted) {
+          return result;
+        }
+        overloadAttempts++;
+        // Release the discarded 429 instead of leaving its stream half-read.
+        result.response.body?.cancel?.().catch?.(() => {});
+        args.log?.debug?.("RETRY", `OpenCode free lane overloaded, retry ${overloadAttempts}/${OPENCODE_OVERLOAD_ATTEMPTS - 1}`);
+        const backoff = Math.min(OPENCODE_OVERLOAD_BASE_MS * overloadAttempts, OPENCODE_OVERLOAD_MAX_MS);
+        await sleep(backoff + Math.random() * 250, args.signal);
+        // Aborted mid-backoff: surface it the way a disconnect during the fetch does.
+        if (args.signal?.aborted) throw new DOMException("The operation was aborted.", "AbortError");
+        continue;
+      }
       if (rejection === "session") {
+        if (
+          result.response.status === 429 &&
+          proxyIndex + 1 < proxyAttempts.length &&
+          !args.signal?.aborted
+        ) {
+          result.response.body?.cancel?.().catch?.(() => {});
+          args.log?.debug?.("RETRY", `OpenCode free lane refused proxy ${proxyIndex + 1}/${proxyAttempts.length} (429), trying next`);
+          proxyIndex++;
+          overloadAttempts = 0;
+          continue;
+        }
         // A client-supplied native session is not ours to replace; this only
         // drops ids we minted, so the next request starts on a fresh one.
         if (forgetOpencodeSession(credentials[SESSION_FIELD])) {
@@ -491,18 +566,7 @@ export class OpenCodeExecutor extends BaseExecutor {
         }
         return result;
       }
-      // A disconnected client should not keep the retry loop (and the free lane)
-      // busy for another ~20 s.
-      if (rejection !== "overload" || attempt >= OPENCODE_OVERLOAD_ATTEMPTS || args.signal?.aborted) {
-        return result;
-      }
-      // Release the discarded 429 instead of leaving its stream half-read.
-      result.response.body?.cancel?.().catch?.(() => {});
-      args.log?.debug?.("RETRY", `OpenCode free lane overloaded, retry ${attempt}/${OPENCODE_OVERLOAD_ATTEMPTS - 1}`);
-      const backoff = Math.min(OPENCODE_OVERLOAD_BASE_MS * attempt, OPENCODE_OVERLOAD_MAX_MS);
-      await sleep(backoff + Math.random() * 250, args.signal);
-      // Aborted mid-backoff: surface it the way a disconnect during the fetch does.
-      if (args.signal?.aborted) throw new DOMException("The operation was aborted.", "AbortError");
+      return result;
     }
   }
 

@@ -89,12 +89,50 @@ describe("opencodeTlsClient proxy-aware sessions", () => {
     expect(newFetch).toHaveBeenCalledTimes(1);
   });
 
-  it("strips credentials from the proxy identity key", async () => {
+  it("strips credentials from the display proxy key but keeps them in the session key", async () => {
     const { __test__ } = await import("../../open-sse/services/opencodeTlsClient.js");
     expect(__test__.normalizeProxyKey("socks5://user:p%40ss@127.0.0.1:9050")).toBe("socks5://127.0.0.1:9050");
     expect(__test__.normalizeProxyKey("http://u:p@10.0.0.1:8080")).toBe("http://10.0.0.1:8080");
     expect(__test__.normalizeProxyKey("")).toBe("");
     expect(__test__.normalizeProxyKey(undefined)).toBe("");
+    expect(__test__.proxySessionKey("http://u1:p1@host:3010")).not.toBe(
+      __test__.proxySessionKey("http://u2:p2@host:3010")
+    );
+    expect(__test__.proxySessionKey("http://u:p@host:3010/")).toBe(
+      __test__.proxySessionKey("http://u:p@host:3010")
+    );
+  });
+
+  it("keeps separate sessions for pools sharing host:port with different credentials", async () => {
+    const fetchA = vi.fn().mockResolvedValue(new Response("a", { status: 200 }));
+    const fetchB = vi.fn().mockResolvedValue(new Response("b", { status: 200 }));
+    createSessionMock
+      .mockResolvedValueOnce(makeSession(fetchA))
+      .mockResolvedValueOnce(makeSession(fetchB));
+
+    const { opencodeTlsFetch } = await import("../../open-sse/services/opencodeTlsClient.js");
+    await opencodeTlsFetch("https://opencode.ai/1", {}, { proxyUrl: "http://user-a@host:3010" });
+    await opencodeTlsFetch("https://opencode.ai/2", {}, { proxyUrl: "http://user-b@host:3010" });
+
+    expect(createSessionMock).toHaveBeenCalledTimes(2);
+    expect(createSessionMock.mock.calls[0][0].proxy).toBe("http://user-a@host:3010");
+    expect(createSessionMock.mock.calls[1][0].proxy).toBe("http://user-b@host:3010");
+    expect(fetchA).toHaveBeenCalledTimes(1);
+    expect(fetchB).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops the cached session when the tunnel fetch fails so a retry rebuilds", async () => {
+    const failedFetch = vi.fn().mockRejectedValue(new Error("unexpected EOF"));
+    const okFetch = vi.fn().mockResolvedValue(new Response("ok", { status: 200 }));
+    createSessionMock
+      .mockResolvedValueOnce(makeSession(failedFetch))
+      .mockResolvedValueOnce(makeSession(okFetch));
+
+    const { opencodeTlsFetch, __test__ } = await import("../../open-sse/services/opencodeTlsClient.js");
+    await expect(opencodeTlsFetch("https://opencode.ai/a", {}, { proxyUrl: "http://u:p@host:3010" })).rejects.toThrow("unexpected EOF");
+    expect(__test__.sessionsByProxy.size).toBe(0);
+    await opencodeTlsFetch("https://opencode.ai/a", {}, { proxyUrl: "http://u:p@host:3010" });
+    expect(createSessionMock).toHaveBeenCalledTimes(2);
   });
 
   it("tags the response with transport-level proof when a proxy carried it", async () => {

@@ -76,18 +76,35 @@ async function selectProviderCredentials(provider, excludeConnectionIds = null, 
     // Resolve alias to provider ID (e.g., "kc" -> "kilocode")
     const providerId = resolveProviderId(provider);
 
-    // Inject a virtual connection for no-auth free providers (with optional proxy pool from settings)
+    // Inject a virtual connection for no-auth free providers (with optional proxy
+    // pool or per-provider custom proxy URLs from settings)
     if (FREE_PROVIDERS[providerId]?.noAuth) {
       const settings = await getSettings();
       const override = (settings.providerStrategies || {})[providerId] || {};
       const strategy = override.rotateStrategy || "none";
+
+      const relayTypes = new Set(["vercel", "cloudflare", "deno", "netlify"]);
       let pickedId = override.proxyPoolId || null;
+      let activePoolUrls = [];
       if (strategy !== "none") {
         const allPools = await getProxyPools({ isActive: true });
-        const poolIds = allPools.filter(p => p.proxyUrl).map(p => p.id);
+        // Relay pools terminate TLS at the edge and cannot carry the
+        // impersonated handshake OpenCode Free requires, so rotation must not
+        // pick one for that provider.
+        const usablePools = allPools.filter((p) =>
+          p.proxyUrl && (providerId !== "opencode" || !relayTypes.has(p.type))
+        );
+        const poolIds = usablePools.map(p => p.id);
         pickedId = pickProxyPoolId(poolIds, strategy, providerId);
+        activePoolUrls = usablePools
+          .filter((p) => !relayTypes.has(p.type))
+          .map((p) => p.proxyUrl);
       }
       const resolvedProxy = await resolveConnectionProxyConfig({ proxyPoolId: pickedId || "" });
+      const proxyCandidates =
+        resolvedProxy.connectionProxyEnabled && resolvedProxy.connectionProxyUrl
+          ? (activePoolUrls.length > 0 ? activePoolUrls : [resolvedProxy.connectionProxyUrl])
+          : [];
       return {
         id: "noauth",
         connectionName: "Public",
@@ -100,6 +117,7 @@ async function selectProviderCredentials(provider, excludeConnectionIds = null, 
           connectionProxyPoolId: resolvedProxy.proxyPoolId || null,
           vercelRelayUrl: resolvedProxy.vercelRelayUrl || "",
           strictProxy: resolvedProxy.strictProxy === true,
+          proxyCandidates,
         },
       };
     }
