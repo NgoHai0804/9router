@@ -1,3 +1,8 @@
+# v0.6.8 (2026-12-18)
+
+## Features
+- **Zro**: add the `zro` API-key provider for [Zro](https://zro.moonmath.ai) by MoonMath.ai, with all three API surfaces (OpenAI Chat Completions, OpenAI Responses and Anthropic Messages), bearer-key auth, streaming, tool calling and per-surface reasoning effort. Seeds DeepSeek V4.1 Flash (plus 1214), GLM-5.3, Ergo, Dolly 2 Security, Abyss 1 and the `auto` router with documented 1M context windows, limits, list pricing, per-model effort levels, passthrough for new ids, live model refresh from the key-gated `/v1/models` and a provider logo.
+
 # v0.6.7 (2026-12-14)
 
 ## Fixes

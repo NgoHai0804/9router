@@ -216,6 +216,20 @@ const minimaxApiPricing = {
 };
 
 export const PROVIDER_PRICING = {
+  // Zro (zro.moonmath.ai) — list rates from https://zro.moonmath.ai/docs/models
+  // (USD per 1M tokens). Automatic prompt caching: cache reads bill at `cached`;
+  // there is no separate cache-write rate, so cache writes use the input rate.
+  zro: {
+    "deepseek-v4.1-flash":      { input: 0.30, output: 1.10, cached: 0.01, reasoning: 1.10, cache_creation: 0.30 },
+    "deepseek-v4.1-flash-1214": { input: 0.30, output: 1.10, cached: 0.01, reasoning: 1.10, cache_creation: 0.30 },
+    "glm-5.3":                  { input: 1.40, output: 4.20, cached: 0.30, reasoning: 4.20, cache_creation: 1.40 },
+    "ergo":                     { input: 1.00, output: 3.00, cached: 0.03, reasoning: 3.00, cache_creation: 1.00 },
+    "dolly2-security":          { input: 2.10, output: 6.30, cached: 0.45, reasoning: 6.30, cache_creation: 2.10 },
+    "abyss1":                   { input: 0.30, output: 1.10, cached: 0.01, reasoning: 1.10, cache_creation: 0.30 },
+    // Virtual auto-router is billed at the rate of the selected model; use the
+    // recommended DeepSeek V4.1 Flash rate as the estimate.
+    "auto":                     { input: 0.30, output: 1.10, cached: 0.01, reasoning: 1.10, cache_creation: 0.30 },
+  },
   minimax: minimaxApiPricing,
   "minimax-cn": minimaxApiPricing,
   // GitHub Copilot (gh) — explicit override, matches canonical gpt-5.3-codex rate

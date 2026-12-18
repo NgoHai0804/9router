@@ -261,6 +261,21 @@ const DEVIN_CLI_GPT_CAPS = { vision: true, reasoning: true, search: true, thinki
  * Provider-specific capability overrides. Keyed by provider alias/id.
  */
 export const PROVIDER_CAPABILITIES = {
+  // Zro (zro.moonmath.ai) — specs from https://zro.moonmath.ai/docs/models.
+  // Every model exposes a 1M context window; reasoning effort is accepted on
+  // every surface (`none` on GLM-5.3/Dolly 2 is mapped to `low` upstream, so
+  // thinking stays switchable here instead of clamping to "minimal").
+  zro: {
+    "deepseek-v4.1-flash":      { vision: true,  reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 64000 },
+    "deepseek-v4.1-flash-1214": { vision: true,  reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 64000 },
+    "glm-5.3":                  { vision: false, reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 131072 },
+    "ergo":                     { vision: false, reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 128000 },
+    "dolly2-security":          { vision: false, reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 131072 },
+    "abyss1":                   { vision: false, reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 64000 },
+    // Virtual auto-router (deepseek-v4.1-flash for simple/medium/complex,
+    // glm-5.3 for reasoning). Advertise the widest window/output of its targets.
+    "auto":                     { vision: true,  reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 131072 },
+  },
   minimax: {
     "MiniMax-M4": { tools: true, vision: true, reasoning: true, thinkingFormat: "claude-adaptive", thinkingCanDisable: false, contextWindow: 1000000, maxOutput: 262144 },
   },

@@ -59,6 +59,14 @@ const PATTERN_THINKING = [
   { provider: "codex", pattern: "*gpt-5.6-terra*", levels: [...CODEX_GPT_5_6_LEVELS, "ultra"] },
   { provider: "codex", pattern: "*gpt-5.6-luna*", levels: CODEX_GPT_5_6_LEVELS },
   { pattern: "*codex*", levels: ["low", "medium", "high", "xhigh"] }, // codex cannot disable thinking
+  // Zro (zro.moonmath.ai) — per-model effort chips from the model pages.
+  // Provider-qualified so they win over the generic deepseek/glm globs below.
+  { provider: "zro", pattern: "deepseek-v4.1-flash*", levels: ["none", "low", "high", "max"] },
+  { provider: "zro", pattern: "glm-5.3",              levels: ["low", "high", "max"] },
+  { provider: "zro", pattern: "dolly2-security",      levels: ["low", "high", "max"] },
+  { provider: "zro", pattern: "ergo",                 levels: ["none", "high"] },
+  { provider: "zro", pattern: "abyss1",               levels: ["none", "low", "high", "max"] },
+  { provider: "zro", pattern: "auto",                 levels: ["low", "high", "max"] },
   // OpenCode Free (oc) MiMo rides the same OpenRouter-backed route as the rest of
   // that lane and takes the full OpenAI effort enum verbatim (probed live: all
   // seven values 200, anything else 400 "Invalid option"), so it owns the entry

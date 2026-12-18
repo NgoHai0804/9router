@@ -404,6 +404,7 @@ const PROVIDER_MODELS_CONFIG = {
   agnes: createOpenAIModelsConfig("https://apihub.agnes-ai.com/v1/models"),
   bai: createOpenAIModelsConfig("https://api.b.ai/v1/models"),
   sandbase: createOpenAIModelsConfig("https://api.sandbase.ai/v1/models"),
+  zro: createOpenAIModelsConfig("https://zro.moonmath.ai/v1/models"),
   kimchi: {
     customResolver: async (connection) => {
       const result = await resolveKimchiModels({

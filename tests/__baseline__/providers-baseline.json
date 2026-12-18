@@ -1543,5 +1543,51 @@
       "429": 2
     },
     "format": "openai"
+  },
+  "zro": {
+    "baseUrl": "https://zro.moonmath.ai/v1/chat/completions",
+    "validateUrl": "https://zro.moonmath.ai/v1/models",
+    "retry": {
+      "429": 2
+    },
+    "auth": {
+      "combined": true,
+      "header": "Authorization",
+      "scheme": "bearer"
+    },
+    "format": "openai",
+    "transports": [
+      {
+        "format": "openai",
+        "baseUrl": "https://zro.moonmath.ai/v1/chat/completions",
+        "auth": {
+          "combined": true,
+          "header": "Authorization",
+          "scheme": "bearer"
+        },
+        "thinkingFormat": "openai"
+      },
+      {
+        "format": "claude",
+        "baseUrl": "https://zro.moonmath.ai/v1/messages",
+        "auth": {
+          "combined": true,
+          "header": "Authorization",
+          "scheme": "bearer",
+          "anthropicVersion": true
+        },
+        "thinkingFormat": "claude-adaptive"
+      },
+      {
+        "format": "openai-responses",
+        "baseUrl": "https://zro.moonmath.ai/v1/responses",
+        "auth": {
+          "combined": true,
+          "header": "Authorization",
+          "scheme": "bearer"
+        },
+        "thinkingFormat": "openai-responses"
+      }
+    ]
   }
 }
