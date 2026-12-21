@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { getStatusVariant as getConnectionStatusVariant } from "@/shared/utils/connectionStatus";
 import PropTypes from "prop-types";
 import { Card, Badge, Button, Modal, Select, Toggle, EditConnectionModal, ConfirmModal } from "@/shared/components";
+import { AI_PROVIDERS } from "@/shared/constants/providers";
 import WebLoginButton from "./WebLoginButton";
 
 // ── CooldownTimer ──────────────────────────────────────────────
@@ -249,17 +250,38 @@ function AddApiKeyModal({ isOpen, provider, providerName, proxyPools, onSave, on
 
   if (!provider) return null;
 
+  const providerMeta = AI_PROVIDERS[provider] || {};
+  const isCookie = providerMeta.authType === "cookie";
+  const displayName = providerName || providerMeta.name || provider;
+  const credentialLabel = isCookie ? "Cookie Value" : "API Key";
+  const credentialPlaceholder = isCookie
+    ? "Paste the Cookie header from a logged-in browser session (e.g. hatch_sess=...; hatch_gw=...)"
+    : "";
+  const authHint = providerMeta.authHint || "";
+  const website = providerMeta.website || "";
+
   return (
-    <Modal isOpen={isOpen} title={`Add ${providerName || provider} API Key`} onClose={onClose}>
+    <Modal isOpen={isOpen} title={`Add ${displayName} ${isCookie ? "Cookie" : "API Key"}`} onClose={onClose}>
       <div className="flex flex-col gap-4">
         <div>
           <label className="text-xs text-text-muted mb-1 block">Name</label>
-          <input className="w-full px-3 py-2 text-sm border border-border rounded-lg bg-background focus:outline-none focus:border-primary" value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })} placeholder="Production Key" />
+          <input className="w-full px-3 py-2 text-sm border border-border rounded-lg bg-background focus:outline-none focus:border-primary" value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })} placeholder={isCookie ? "My browser session" : "Production Key"} />
         </div>
+        {isCookie && (
+          <div className="rounded-lg border border-blue-500/30 bg-blue-500/10 px-3 py-2 text-xs text-blue-600 dark:text-blue-400">
+            This provider authenticates with <strong>browser cookies</strong>, not an API key. Log in on the provider&apos;s website and paste the full <code>Cookie</code> request header below.
+          </div>
+        )}
         <div className="flex gap-2">
           <div className="flex-1">
-            <label className="text-xs text-text-muted mb-1 block">API Key</label>
-            <input type="password" className="w-full px-3 py-2 text-sm border border-border rounded-lg bg-background focus:outline-none focus:border-primary" value={formData.apiKey} onChange={(e) => setFormData({ ...formData, apiKey: e.target.value })} />
+            <label className="text-xs text-text-muted mb-1 block">{credentialLabel}</label>
+            <input
+              type={isCookie ? "text" : "password"}
+              placeholder={credentialPlaceholder}
+              className="w-full px-3 py-2 text-sm border border-border rounded-lg bg-background focus:outline-none focus:border-primary"
+              value={formData.apiKey}
+              onChange={(e) => setFormData({ ...formData, apiKey: e.target.value })}
+            />
           </div>
           <div className="pt-6">
             <Button onClick={handleValidate} disabled={!formData.apiKey || validating || saving} variant="secondary">
@@ -267,6 +289,19 @@ function AddApiKeyModal({ isOpen, provider, providerName, proxyPools, onSave, on
             </Button>
           </div>
         </div>
+        {isCookie && (authHint || website) && (
+          <p className="text-xs text-text-muted">
+            {authHint}
+            {website && (
+              <>
+                {authHint ? " " : ""}
+                <a href={website} target="_blank" rel="noopener noreferrer" className="text-primary underline">
+                  Open {website.replace(/^https?:\/\//, "")}
+                </a>
+              </>
+            )}
+          </p>
+        )}
         {validationResult && (
           <Badge variant={validationResult === "success" ? "success" : "error"}>
             {validationResult === "success" ? "Valid" : "Invalid"}
