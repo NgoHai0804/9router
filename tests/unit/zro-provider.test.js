@@ -182,7 +182,7 @@ describe("zro model resolution and wiring", () => {
 
   it("registers the key-gated /v1/models resolver", () => {
     const route = readFileSync(
-      join(REPO_ROOT, "src", "app", "api", "providers", "[id]", "models", "route.js"),
+      join(REPO_ROOT, "src", "lib", "modelCatalog", "discovery.js"),
       "utf8",
     );
     expect(route).toContain('zro: createOpenAIModelsConfig("https://zro.moonmath.ai/v1/models")');

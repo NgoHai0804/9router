@@ -20,11 +20,11 @@ export default function LandingPage() {
           backgroundSize: '50px 50px'
         }}></div>
         
-        {/* Gradient orbs */}
-        <div className="absolute top-0 left-1/4 w-[700px] h-[700px] bg-[#e56a4a]/12 rounded-full blur-[130px]"></div>
-        <div className="absolute top-1/3 right-1/4 w-[600px] h-[600px] bg-purple-500/10 rounded-full blur-[130px]"></div>
-        <div className="absolute bottom-0 left-1/2 w-[650px] h-[650px] bg-blue-500/8 rounded-full blur-[130px]"></div>
-        
+        {/* Static gradient orbs */}
+        <div className="absolute inset-0" style={{
+          background: 'radial-gradient(700px circle at 25% 0%, rgba(229,106,74,0.12), transparent 70%), radial-gradient(600px circle at 75% 33%, rgba(168,85,247,0.10), transparent 70%), radial-gradient(650px circle at 50% 100%, rgba(59,130,246,0.08), transparent 70%)'
+        }}></div>
+
         {/* Vignette effect */}
         <div className="absolute inset-0" style={{
           background: 'radial-gradient(circle at center, transparent 0%, rgba(24, 20, 17, 0.4) 100%)'

@@ -77,7 +77,7 @@ describe("OpenCodeZenExecutor free-tier delegation", () => {
 
     const sent = JSON.parse(init.body);
     expect(sent.stream).toBe(true);
-    expect(sent.tools.map((tool) => tool.function?.name)).toEqual(["read", "shell"]);
+    expect(sent.tools.map((tool) => tool.function?.name)).toEqual(["edit", "glob", "grep", "read", "shell"]);
     expect(sent.messages[0].role).toBe("system");
     expect(sent.messages[0].content).toContain("<env>");
   });
@@ -89,7 +89,7 @@ describe("OpenCodeZenExecutor free-tier delegation", () => {
 
     expect(result.url).toBe("https://opencode.ai/inference/v1/responses");
     const sent = JSON.parse(fetchMock.mock.calls[0][1].body);
-    expect(sent.tools.map((tool) => tool.name)).toEqual(["read", "shell"]);
+    expect(sent.tools.map((tool) => tool.name)).toEqual(["edit", "glob", "grep", "read", "shell"]);
     expect(sent.instructions).toContain("<env>");
     expect(sent.tool_choice).toBe("auto");
   });
