@@ -1,15 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MuseWebExecutor } from "open-sse/executors/muse-web.js";
-import { acquireBrowserContext } from "open-sse/services/browserPool.js";
 import { fetchWebIdentity } from "open-sse/services/webIdentity.js";
 import { normalizeSessionCookieHeader } from "open-sse/utils/webCookieAuth.js";
 
-vi.mock("open-sse/services/browserPool.js", () => ({
-  acquireBrowserContext: vi.fn(), releaseBrowserContext: vi.fn(),
-}));
-vi.mock("open-sse/executors/browserExecutableCheck.js", () => ({
-  isMissingBrowserExecutable: () => false, resolveSystemChromeExecutable: () => null,
-}));
 vi.mock("open-sse/services/grokTlsClient.js", () => ({
   grokTlsFetch: vi.fn(), GROK_TLS_USER_AGENT: "test-agent",
 }));
@@ -24,7 +17,6 @@ const exports = [JSON.stringify(cookies), JSON.stringify({ cookies })];
 beforeEach(() => {
   vi.resetAllMocks();
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({})));
-  acquireBrowserContext.mockRejectedValue(new Error("browser boundary"));
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -38,7 +30,7 @@ describe("Muse Web exported cookie inputs (#5582)", () => {
 
   it.each(exports)("normalizes an exported jar before session renewal: %s", async (raw) => {
     const credentials = { apiKey: raw };
-    await expect(new MuseWebExecutor()._openThreadPage(credentials, {})).rejects.toThrow("browser boundary");
+    await expect(new MuseWebExecutor()._connect(credentials, {})).rejects.toThrow("did not assign a workspace VM");
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(fetch.mock.calls[0][1].headers.Cookie).toBe(header);
     expect(credentials.apiKey).toBe(raw);
@@ -68,7 +60,7 @@ describe("Muse Web exported cookie inputs (#5582)", () => {
     expect(result.status).toBe("invalid");
     expect(result.error).toMatch(/cookie|JSON/i);
     expect(await new MuseWebExecutor().testConnection({ apiKey: raw })).toBe(false);
-    await expect(new MuseWebExecutor()._openThreadPage({ apiKey: raw }, {}))
+    await expect(new MuseWebExecutor()._connect({ apiKey: raw }, {}))
       .rejects.toThrow(/cookie|JSON/i);
     expect(fetch).not.toHaveBeenCalled();
   });

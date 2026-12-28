@@ -391,6 +391,13 @@ export async function acquireBrowserContext(key, options) {
       warmupPage,
       lastUsed: Date.now(),
       isStealth,
+      // Long-running page flows (multi-minute media generation) must refresh
+      // the context TTL and the pool idle timer while they are still working.
+      touch: () => {
+        pooled.lastUsed = Date.now();
+        state.lastActivity = Date.now();
+        resetIdleTimer();
+      },
     };
     state.contexts.set(poolKey, pooled);
     state.metrics.contextsCreated++;
